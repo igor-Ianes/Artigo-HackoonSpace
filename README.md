@@ -62,10 +62,152 @@ Nessa formulação, X[K] representa o valor complexo do espectro, cujo módulo (
 
 
 ## Transformada Rápida de Fourier (FFT)
-[Nota: Esta seção será integralmente desenvolvida e apresentada na etapa final do projeto, conforme detalhado no cronograma metodológico]. 
+Embora a paternidade do algoritmo moderno da FFT seja atribuída a James Cooley e John Tukey em seu célebre artigo de 1965, a origem da técnica remonta aos manuscritos não publicados de Carl Friedrich Gauss em 1805. Gauss buscava interpolar as órbitas dos asteroides Pallas e Juno e desenvolveu um método de redução recursiva idêntico ao que hoje conhecemos como FFT. Contudo, como seu trabalho antecedeu a própria formalização de Joseph Fourier sobre séries trigonométricas (1822), a descoberta permaneceu ignorada por mais de um século.
+A reemergência do algoritmo na década de 1960 ocorreu sob o contexto da Guerra Fria. John Tukey, membro do Comitê de Aconselhamento Científico do Presidente dos EUA, buscava uma forma computacionalmente eficiente de analisar sinais sísmicos para detectar testes nucleares subterrâneos na União Soviética sem a necessidade de inspeções presenciais. A implementação computacional desenvolvida junto a James Cooley reduziu o tempo de processamento da análise espectral em ordens de grandeza, viabilizando o processamento digital de sinais em larga escala.
+
+
+## Algoritmo FFT Radix-2 Iterativa
+
+Este repositório contém uma implementação da Transformada Rápida de Fourier (FFT) 1D usando o algoritmo **Radix-2 Cooley-Tukey** de forma iterativa (*in-place*).
+
+### Formulação Matemática
+O algoritmo utiliza o fator de rotação (*twiddle factor*) $W_N^k$:
+
+$$W_N^k = e^{-i \frac{2\pi k}{N}}$$
+
+A operação borboleta (*butterfly operation*) atualiza os pares de valores por:
+
+$$
+\begin{aligned}
+X[k] &= u + v \cdot W_N^k \\
+X[k + \text{metade}] &= u - v \cdot W_N^k
+\end{aligned}
+$$
+
+### Código em Python
+
+```python
+import numpy as np
+
+def fft_radix2_iterativa(x):
+    """
+    Calcula a Transformada Rápida de Fourier (FFT) Radix-2 1D 
+    para uma sequência de entrada x de tamanho N = 2^m.
+    """
+    x = np.asarray(x, dtype=complex)
+    N = len(x)
+    
+    # 1. Validação do tamanho da entrada (N deve ser potência de 2)
+    if (N & (N - 1)) != 0:
+        raise ValueError("O tamanho da entrada N deve ser uma potência exata de 2.")
+        
+    # 2. Permutação por Reversão de Bits (Bit-Reversal)
+    bits = int(np.log2(N))
+    j = 0
+    for i in range(1, N):
+        bit = N >> 1
+        while j & bit:
+            j ^= bit
+            bit >>= 1
+        j ^= bit
+        if i < j:
+            x[i], x[j] = x[j], x[i]
+            
+    # 3. Estágios do Algoritmo Borboleta (Butterfly Processing)
+    tamanho_bloco = 2
+    while tamanho_bloco <= N:
+        metade = tamanho_bloco // 2
+        
+        # Fator de rotação fundamental (Twiddle Factor) do bloco
+        w_bloco = np.exp(-2j * np.pi / tamanho_bloco)
+        
+        for k in range(0, N, tamanho_bloco):
+            w = 1.0 + 0.0j
+            for m in range(metade):
+                u = x[k + m]
+                v = x[k + m + metade] * w
+                
+                # Operação Borboleta in-place
+                x[k + m] = u + v
+                x[k + m + metade] = u - v
+                
+                w *= w_bloco
+                
+        tamanho_bloco *= 2
+        
+    return x
+```
 
 ## Aplicações da Transformada de Fourier na Música
-[Nota: Esta seção será integralmente desenvolvida e apresentada na etapa final do projeto, conforme detalhado no cronograma metodológico]. 
+
+Dentre as diversas aplicações da Transformada de Fourier no contexto do processamento de áudio e acústica musical, destacam-se:
+
+* **Afinadores Digitais e Detecção de Pitch:** Identificação da frequência fundamental ($f_0$) do sinal para determinação da nota musical executada (por exemplo, a nota Lá4 em $440\text{ Hz}$);
+* **Espectrogramas e Análise Timbrística:** Representação tridimensional (Tempo vs. Frequência vs. Magnitude) que possibilita analisar a "assinatura espectral" de cada instrumento por meio da distribuição de energia dos seus harmônicos;
+* **Reconhecimento de Música (Identificação Acústica):** Geração de impressões digitais acústicas (*fingerprints*) baseadas na extração dos picos espectrais mais proeminentes do espectrograma ao longo do tempo (como implementado no algoritmo do Shazam);
+* **Filtragem e Equalização:** Operação no domínio da frequência dada pela multiplicação do espectro do sinal $X(f)$ pela resposta em frequência de um filtro $H(f)$, permitindo a atenuação ou o ganho de faixas de frequências específicas e a subsequente reconstituição temporal por meio da Transformada Inversa (IFFT).
+
+### 5.2. Implementação em Python: Decomposição de Notas Musicais
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.io import wavfile
+
+def analisar_audio_fft(caminho_arquivo):
+    # 1. Leitura do Arquivo WAV (Mono)
+    fs, dados = wavfile.read(caminho_arquivo)
+    
+    # Se for estéreo, converte para mono pegando o primeiro canal
+    if len(dados.shape) > 1:
+        dados = dados[:, 0]
+        
+    # Normalização dos dados de áudio
+    dados = dados / np.max(np.abs(dados))
+    N = len(dados)
+    
+    # 2. Aplicação da Janela de Hann e FFT
+    janela = np.hanning(N)
+    sinal_enjanelado = dados * janela
+    fft_spectrum = np.fft.rfft(sinal_enjanelado)
+    freqs = np.fft.rfftfreq(N, d=1/fs)
+    
+    # Módulo em Magnitude Relativa e conversão para dB
+    magnitude = np.abs(fft_spectrum)
+    magnitude_db = 20 * np.log10(magnitude + 1e-12)
+    
+    # 3. Identificação do Pico Dominante (Frequência Fundamental - f0)
+    pico_idx = np.argmax(magnitude)
+    f0 = freqs[pico_idx]
+    
+    print(f"Taxa de Amostragem: {fs} Hz")
+    print(f"Número de Amostras: {N}")
+    print(f"Frequência Dominante Detectada (f0): {f0:.2f} Hz")
+    
+    # 4. Plotagem dos Gráficos
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6))
+    
+    # Gráfico no Domínio do Tempo
+    tempo = np.linspace(0, N/fs, N)
+    ax1.plot(tempo, dados, color='b', alpha=0.7)
+    ax1.set_title("Sinal no Domínio do Tempo")
+    ax1.set_xlabel("Tempo (s)")
+    ax1.set_ylabel("Amplitude Normalizada")
+    ax1.grid(True)
+    
+    # Gráfico no Domínio da Frequência
+    ax2.plot(freqs, magnitude_db, color='r')
+    ax2.set_title("Espectro de Frequências (FFT)")
+    ax2.set_xlabel("Frequência (Hz)")
+    ax2.set_ylabel("Magnitude (dB)")
+    ax2.set_xlim(0, 4000) # Foco na faixa audível principal
+    ax2.axvline(f0, color='k', linestyle='--', label=f'f0 = {f0:.2f} Hz')
+    ax2.legend()
+    ax2.grid(True)
+    
+    plt.tight_layout()
+    plt.show()
+```
 
 ## Referências
 
